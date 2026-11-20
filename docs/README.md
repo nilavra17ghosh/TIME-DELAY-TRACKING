@@ -7,7 +7,7 @@
 | **`study_guide.pdf`** | 33-page study guide: every concept from first principles, full proofs, all decisions, results with uncertainty, surveys, limitations, the proposal, and a question bank with follow-ups | second — the complete reference |
 | `study_guide.html` | the source of the PDF (open in a browser; re-print with Chrome "Save as PDF") | to edit the guide |
 | `study_guide.tex` | the same guide in LaTeX (pdfLaTeX). On Overleaf: upload it with the repo's `figures/` folder placed next to it (it looks in `../../figures/` and `figures/`) | to edit or typeset it in LaTeX |
-| `slides_70pct_evaluation.pptx` | the evaluation deck exported as PowerPoint (live version at the link below) | to present offline |
+| `Pluto.pptx`, `Pluto.pdf` | the 70 % evaluation deck as PowerPoint and PDF (live version at the link below) | to present offline |
 | `presentation_guide.md` | slide-by-slide guide: what to show, what to say, which questions each slide triggers | before rehearsing |
 | `question_bank.md` | 46 questions with full answers and follow-ups (a condensed set of 41 is in the PDF, Section 15) | rehearsal |
 | `project_audit_70pct.md` | history, completed / partial / planned work, honest 70 % assessment, likely criticisms | to know what you can and cannot claim |

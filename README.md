@@ -49,7 +49,7 @@ MSE threshold, makes fewer gross errors near threshold (it sees 10× more data),
 | **`docs/evaluation/primer_from_scratch.pdf`** | **31-page beginner-to-advanced primer** — study plan, then every derivation built up step by step from basic probability |
 | **`docs/evaluation/study_guide.pdf`** | **33-page study guide** — concepts, proofs, decisions, results, surveys, proposal, question bank |
 | `docs/evaluation/study_guide.tex` | the same study guide in LaTeX (compile with pdfLaTeX, e.g. on Overleaf) |
-| `docs/evaluation/slides_70pct_evaluation.pptx` | the slides as PowerPoint |
+| `docs/evaluation/Pluto.pptx`, `Pluto.pdf` | the 70 % evaluation slides (PowerPoint and PDF) |
 | Slides | https://claude.ai/artifact/AJidqc9i1Ftfv5NuEbhbmK — 19 slides with speaker notes (private until shared) |
 | `docs/evaluation/` | audit and 70 % assessment, research proposal, presentation guide, question bank |
 | `docs/surveys/` | the four surveys (validation, literature, deep-research novelty, interdisciplinary) and what each taught us |
@@ -67,8 +67,9 @@ tests/       fast regression tests of sdet against analytic facts
 figures/     all figures, named by sprint (s0_… to s6_…)
 data/        s1_mle.npz — Sprint-1 errors reused by notebooks 03–04
 docs/        evaluation/, surveys/, brief/ (see docs/README.md)
-archive/     earlier scripts, validation evidence, untrusted smoke tests (see archive/README.md)
 ```
+Earlier scripts, validation evidence and the first Sprint-1 script were removed from the working tree; they remain in
+git history (`git checkout c5fe3a7 -- archive/`).
 Configuration: every parameter lives in `sdet.Config` (pilot length, samples/chip, roll-off, prior width, DLL
 spacing/block length/gain, trials). Notebooks create `Config()` and change only what they state explicitly.
 
