@@ -1,88 +1,71 @@
-# SDET Project 13 — Threshold effects in time-delay tracking: CRLB vs ZZB for DLL and batch MLE (BPSK)
+# Threshold effects in time-delay tracking: CRLB vs ZZB for DLL and batch MLE (BPSK)
 
-We estimate the delay of a known BPSK signal in noise with a **batch maximum-likelihood estimator** and an
-**early–late delay-locked loop (DLL)**, and compare them with the **Cramér–Rao lower bound (CRLB)** and the
-**Ziv–Zakai bound (ZZB)**, focusing on the low-SNR *threshold* where errors suddenly become large.
+SDET course project 13. We estimate the delay of a known BPSK signal in white Gaussian noise with a **batch
+maximum-likelihood estimator (MLE)** and an **early–late delay-locked loop (DLL)**, compare both with the
+**Cramér–Rao lower bound (CRLB)** and the **Ziv–Zakai bound (ZZB)**, and locate the low-SNR **threshold** where the
+errors leave the CRLB.
 
-**Start here:** open the notebooks in order. Each goes *math → implementation → experiment → result → meaning → why
-it matters next*, and is saved **with its outputs**.
+## Notebooks (run in order)
 
-## Status at the 70% evaluation
-
-| Sprint | Deliverable (`docs/brief/sprint_plan.jpg`) | Where | Status |
-|---|---|---|---|
-| 0 | problem, model, notation, literature | `notebooks/00_problem_and_model.ipynb` | ✅ |
-| 1 | BPSK signal, batch MLE, error-vs-SNR + CRLB | `notebooks/01_sprint1_batch_mle.ipynb` | ✅ |
-| 2 | early–late DLL: S-curve + tracking run | `notebooks/02_sprint2_dll.ipynb` | ✅ |
-| 3 | CRLB derived, matched to data | `notebooks/03_sprint3_crlb.ipynb` | ✅ |
-| 4 | ZZB derived + intuition (+ numerical check) | `notebooks/04_sprint4_zzb.ipynb` | ✅ |
-| 5 | four-curve comparison, DLL variance theory, DLL failure modes | `notebooks/05_sprint5_comparison.ipynb` | ✅ |
-| 6 | threshold located precisely (CIs, 5 pilots), DLL vs MLE | `notebooks/06_sprint6_threshold.ipynb` | ✅ |
-| 6+ | prior-width study ($T_a$ = 1, 4, 16 chips) | `notebooks/07_sprint6_prior_width.ipynb` | ✅ |
-| 7 | evaluation slides + study guide | slides link and `docs/evaluation/study_guide.pdf` | ✅ |
-| 7–8 | research extension, final report | `docs/evaluation/research_proposal.md` | ⏳ **proposed, not started** |
-
-## Results registry (every number traceable to an executed notebook)
-
-| Result | Value | Evidence |
+| # | Notebook | Content |
 |---|---|---|
-| MLE efficiency above threshold | MSE/CRLB = 0.997 (14–30 dB, 2000 trials/pt) | NB01, NB03 |
-| CRLB bandwidth check | β² time vs frequency domain agree to 0.05 % | NB03 |
-| CRLB pilot dependence | β² 1.77–4.27 over 400 random pilots | NB03 |
-| ZZB limits | → Ta²/12 (1.332 vs 1.333) and → CRLB (0.997 at 40 dB) | NB04 |
-| DLL pull-in range / locked jitter | ±1.80 chips / 1.04–1.09 × CRLB (by design of K) | NB02 |
-| **Thresholds, pilot 2026** (MSE > 2·CRLB, 95 % CI) | ZZB 5.95 · MMSE 8.54 [8.35, 9.07] · MLE 9.52 [9.00, 9.66] · DLL 9.38 [8.72, 9.98] dB | NB06 |
-| Gap decomposition | bound looseness 2.59 dB + MLE sub-optimality 0.85 dB [0.25, 1.24] | NB06 |
-| Pilot spread of the MLE–ZZB gap | 2.7–5.4 dB over 5 pilots | NB06 |
-| DLL vs MLE | MSE criterion: no difference; gross-error criterion: DLL 0.68 dB more robust [0.40, 0.99] | NB06 |
-| DLL failures below threshold | mostly loss of lock (0.42 of 0.54 at 0 dB); MSE grows with time | NB05 |
-| Prior width | threshold masked at $T_a$=1; MLE 9.34 → 13.01 dB from $T_a$=4 to 16; MLE − ZZB gap 3.4 → 1.5 dB | NB07 |
+| 00 | `00_problem_and_model` | signal and noise model, SNR definition, autocorrelation, notation |
+| 01 | `01_batch_mle` | ML estimator derived as a correlator; MSE vs SNR; the wrong-peak mechanism |
+| 02 | `02_dll` | early–late discriminator, S-curve, pull-in range, tracking run, steady-state jitter |
+| 03 | `03_crlb` | CRLB derivation, verification, pilot dependence, comparison with the MLE |
+| 04 | `04_zzb` | ZZB derivation (estimation → binary detection), both limits, numerical evaluation |
+| 05 | `05_comparison` | MLE, MMSE, DLL, CRLB, ZZB on one plot; DLL variance theory; DLL failure modes |
+| 06 | `06_threshold` | threshold SNR with 95 % confidence intervals, five pilots, DLL vs MLE |
+| 07 | `07_prior_width` | effect of the delay uncertainty $T_a$ on the threshold |
+| 08 | `08_tracking` | time-varying delay: optimal Bayes tracker, EKF and DLL vs the posterior CRB |
+| 09 | `09_loss_of_lock` | mean time to lose lock of the DLL from its S-curve (Markov chain) |
+| 11 | `11_multiple_signals` | two BPSK signals / echo: true lobes vs noise lobes, wrong-signal lock, resolution |
+| 12 | `12_real_gps_bpsk` | the same estimators and bounds on a real GPS L1 C/A (BPSK) recording |
 
-**In short:** the MLE follows the CRLB down to ≈ 12 dB, then wrong-peak errors take over (threshold 9.5 dB). The ZZB
-captures this qualitatively but is ≈ 2.6 dB optimistic even for the best possible estimator. The DLL matches the MLE's
-MSE threshold, makes fewer gross errors near threshold (it sees 10× more data), and fails much worse below it
-(loss of lock).
+Notebook 01 must run before 03 and 04 (they reuse `data/s1_mle.npz`). Seeds are fixed, so results reproduce exactly.
 
-## Documents (`docs/`, index in [`docs/README.md`](docs/README.md))
-| Where | What |
-|---|---|
-| **`docs/evaluation/primer_from_scratch.pdf`** | **31-page beginner-to-advanced primer** — study plan, then every derivation built up step by step from basic probability |
-| **`docs/evaluation/study_guide.pdf`** | **33-page study guide** — concepts, proofs, decisions, results, surveys, proposal, question bank |
-| `docs/evaluation/study_guide.tex` | the same study guide in LaTeX (compile with pdfLaTeX, e.g. on Overleaf) |
-| `docs/evaluation/Pluto.pptx`, `Pluto.pdf` | the 70 % evaluation slides (PowerPoint and PDF) |
-| Slides | https://claude.ai/artifact/AJidqc9i1Ftfv5NuEbhbmK — 19 slides with speaker notes (private until shared) |
-| `docs/evaluation/` | audit and 70 % assessment, research proposal, presentation guide, question bank |
-| `docs/surveys/` | the four surveys (validation, literature, deep-research novelty, interdisciplinary) and what each taught us |
-| `docs/brief/` | the original brief, its screenshot, the sprint plan |
+## Key results
 
-## Repository layout
+| Result | Value | Notebook |
+|---|---|---|
+| MLE efficiency above threshold | MSE/CRLB = 0.997 (14–30 dB) | 01, 03 |
+| ZZB limits | → $T_a^2/12$ at low SNR, → CRLB at high SNR (0.997 at 40 dB) | 04 |
+| DLL pull-in range / locked jitter | ±1.80 chips / 1.04–1.09 × CRLB | 02 |
+| Thresholds (MSE > 2·CRLB, 95 % CI) | ZZB 5.95 · MMSE 8.54 [8.35, 9.07] · MLE 9.52 [9.00, 9.66] · DLL 9.38 [8.72, 9.98] dB | 06 |
+| Gap ZZB → MLE | bound looseness ≈ 2.6 dB + MLE sub-optimality 0.85 dB [0.25, 1.24] | 06 |
+| DLL vs MLE | same MSE threshold; DLL 0.68 dB [0.40, 0.99] more robust to gross errors; fails by loss of lock below it | 05, 06 |
+| Prior width | MLE threshold 9.34 → 13.01 dB from $T_a$ = 4 to 16 chips | 07 |
+| Moving delay | DLL leaves the posterior CRB 6.6 dB [4.4, 9.2] earlier than the optimal tracker ($\sqrt q$ = 0.1 chip) | 08 |
+
+SNR axis: total batch $E/N_0$ of the 64-chip pilot (notebooks 00–07); per-chip $E_c/N_0$ for tracking (08–09).
+
+## Code
+
 ```
-notebooks/   00–07: the whole project, in order (the experiments)
-sdet/        the reusable code, imported by the notebooks
-  model.py       Config (all parameters), pulse, BPSK waveform, noise, prior
-  estimators.py  BatchMLE (+ MMSE), EarlyLateDLL (+ S-curve, pull-in, linear theory)
-  bounds.py      crlb, zzb, autocorrelation
-  style.py       plot colours
-tests/       fast regression tests of sdet against analytic facts
-figures/     all figures, named by sprint (s0_… to s6_…)
-data/        s1_mle.npz — Sprint-1 errors reused by notebooks 03–04
-docs/        evaluation/, surveys/, brief/ (see docs/README.md)
+sdet/
+  model.py        Config (all parameters), raised-cosine pulse, BPSK waveform, noise, prior
+  estimators.py   BatchMLE (+ MMSE), EarlyLateDLL (S-curve, pull-in range, linear variance theory)
+  bounds.py       CRLB, ZZB, autocorrelation
+  tracking.py     random-walk delay, grid Bayes tracker, EKF, DLL, posterior CRB
+  lock.py         DLL loss-of-lock Markov chain
+  multisignal.py  two-signal / echo model
+  gps.py          GPS C/A code generation, acquisition, code-phase estimation
+tests/            regression tests against analytic results
+figures/          all figures, named by notebook (s0_… to s12_…)
+docs/             project brief, sprint plan, presentations
 ```
-Earlier scripts, validation evidence and the first Sprint-1 script were removed from the working tree; they remain in
-git history (`git checkout c5fe3a7 -- archive/`).
-Configuration: every parameter lives in `sdet.Config` (pilot length, samples/chip, roll-off, prior width, DLL
-spacing/block length/gain, trials). Notebooks create `Config()` and change only what they state explicitly.
 
-## Setup and running
+## Setup
+
 ```bash
-pip install -r requirements.txt          # Python 3.13 used; numpy, scipy, matplotlib, jupyter, pytest
-python -m pytest -q tests                # ~35 s, 7 tests
-jupyter lab notebooks/                   # then Run All in each notebook
+pip install -r requirements.txt     # Python 3.13: numpy, scipy, matplotlib, jupyter, pytest
+python -m pytest -q tests
+jupyter lab notebooks/
 ```
-Run notebook 01 before 03 and 04 (they reuse `data/s1_mle.npz`). Runtimes: 00–04 ≈ 1–2 min each, 05 ≈ 10–15 min,
-06 ≈ 20 min, 07 ≈ 10 min. All random seeds are fixed, so results reproduce exactly.
 
-## Key references
-Kay (1993) Vol. I §3.11, Ch. 7 · Ziv & Zakai (1969) · Chazan, Zakai & Ziv (1975) · Bell et al. (1997) · Mallat et al.
-(2014) · Emmanuele et al. (ICASSP 2012) · Betz & Kolodziejski (2009) · Hasson & Bobrovsky (1995). Full lists:
-notebook 00 §0.7 and `docs/surveys/02_literature_survey_2026-10-13.md`.
+## References
+
+S. M. Kay, *Fundamentals of Statistical Signal Processing, Vol. I: Estimation Theory*, 1993 (§3.11, Ch. 7) ·
+J. Ziv and M. Zakai, IEEE Trans. IT, 1969 · D. Chazan, M. Zakai and J. Ziv, IEEE Trans. IT, 1975 ·
+K. L. Bell et al., IEEE Trans. IT, 1997 · P. Tichavský et al., IEEE Trans. SP, 1998 ·
+J. W. Betz and K. R. Kolodziejski, Navigation, 2009 · E. D. Kaplan and C. Hegarty, *Understanding GPS/GNSS*.

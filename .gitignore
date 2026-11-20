@@ -3,3 +3,4 @@ __pycache__/
 .ipynb_checkpoints/
 .pytest_cache/
 .claude/
+data/gps/raw/

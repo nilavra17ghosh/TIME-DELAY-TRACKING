@@ -1,4 +1,4 @@
-"""Tracking a time-varying delay (research extension D1, docs/evaluation/research_proposal.md §3.4).
+"""Tracking a time-varying delay: random-walk delay, grid Bayes tracker, EKF, DLL, posterior CRB.
 
 Model, per update k (one block of M chips of the periodic pilot):
     d_k = d_{k-1} + w_k,              w_k ~ N(0, q),      d_0 ~ N(0, p0)
