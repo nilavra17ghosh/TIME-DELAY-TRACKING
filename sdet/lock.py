@@ -1,26 +1,3 @@
-"""Loss of lock of the early-late DLL as a Markov chain (notebook 09).
-
-Uses the per-block tracking model of sdet/tracking.py (TrackingScenario), which is
-only imported, never modified. Notation (all in chips):
-
-    e_k   = theta_k - d_k          pre-update error seen by the discriminator at update k
-    D_k   = sum_n r_k[n] (E - L)[n] / k_bar = D_b(e_k) + n_k,   b = k mod n_blk
-    theta <- theta - K D_k,  d <- d + w   =>   e_{k+1} = e_k - K D_b(e_k) - K n_k - w_{k+1}
-
-D_b is the noise-free S-curve of block b, n_k ~ N(0, r_b) the normalised discriminator
-noise (exactly Gaussian, independent of e) and w ~ N(0, q). So e_k is EXACTLY a Markov
-chain with a period-n_blk kernel; the only modelling choices are (i) the state grid and
-(ii) optionally replacing D_b, r_b by their block averages D(e), r (homogeneous chain).
-
-Lock region |e| < R_pull (R_pull = first zero of the block-averaged S-curve). The mean
-exit time m(e) = 1 + sum_e' P(e -> e') m(e'), m = 0 outside, gives MTLL = m(0).
-
-Contents
-    DLLTables     replica tables -> fast sample-level DLL and exact per-block S-curves
-    s_curve, pull_in_range, noise_var
-    LockChain     absorbing (MTLL, P(lost by N)) or wide non-absorbing (MSE(k)) chain
-    simulate_dll  direct Monte Carlo of the DLL on the sample-level model
-"""
 import numpy as np
 from scipy.special import ndtr
 
@@ -29,21 +6,12 @@ __all__ = ["DLLTables", "s_curve", "pull_in_range", "noise_var", "LockChain", "s
 
 
 class DLLTables:
-    """Sampled replicas of every block on a fine delay grid (linear interpolation).
-
-    sig[b, i]  = s_b(u - x_i)                            (received signal at delay x_i)
-    el[b, i]   = s_b(u - x_i + d/2) - s_b(u - x_i - d/2) (early - late replica at theta = x_i)
-    Rows outside the table are zero (exact: the replica has left the window sc.u).
-    """
-
     def __init__(self, sc, step=1 / 128, sig_max=4.5, el_max=None, dtype=np.float32):
         self.sc, self.step, self.dtype = sc, step, dtype
         u, dsp = sc.u, sc.cfg.el_spacing / 2
         span = sc.cfg.span
-        if el_max is None:   # beyond this every early/late replica is outside sc.u
+        if el_max is None:
             el_max = max(u[-1] + span + 1, -u[0] + sc.m + span + 1) + dsp + 2 * step
-        # grids are integer multiples of `step`; u and d/2 are too (step = 1/(sps * 2^j)), so
-        # every u - x +- d/2 lies on one fine time grid: evaluate each waveform there once.
         inv = int(round(1 / step))
         if abs(inv * step - 1) > 1e-12 or any(abs(v * inv - round(v * inv)) > 1e-9
                                               for v in (u[0], 1 / sc.cfg.sps, dsp)):
@@ -65,12 +33,10 @@ class DLLTables:
             f = w(t_fine)
             self.sig[b] = f[ju[None, :] - js[:, None]]
             self.el[b] = f[ju[None, :] - je[:, None] + jd] - f[ju[None, :] - je[:, None] - jd]
-        # ||E - L||^2 at each theta (for the exact projected-noise option)
         self.el_norm2 = np.sum(self.el.astype(float) ** 2, axis=2)
 
     @staticmethod
     def _interp(table, x0, step, b, x):
-        """Rows of table[b] at positions x (linear interpolation; zero outside)."""
         f = (x - x0) / step
         i = np.floor(f).astype(np.int64)
         n = table.shape[1]
@@ -91,9 +57,8 @@ class DLLTables:
         return np.interp(theta, self.xe, self.el_norm2[b], left=0.0, right=0.0)
 
     def s_curve_blocks(self, eps):
-        """Exact noise-free S-curves D_b(eps) (d = 0, theta = eps), shape (n_blk, len(eps))."""
         eps = np.atleast_1d(np.asarray(eps, float))
-        s0 = self.sc.waves  # signal at d = 0, evaluated exactly
+        s0 = self.sc.waves
         out = np.empty((self.sc.n_blk, eps.size))
         for b, w in enumerate(s0):
             out[b] = self.early_late(b, eps).astype(float) @ w(self.sc.u) / self.sc.k_bar
@@ -101,11 +66,6 @@ class DLLTables:
 
 
 def s_curve(sc, eps, per_block=False, tables=None):
-    """Noise-free S-curve D(eps), eps = theta - d, evaluated exactly on the sample grid.
-
-    D_b(eps) = sum_u s_b(u) [s_b(u - eps + d/2) - s_b(u - eps - d/2)] / k_bar.
-    Returns the block average (default) or all blocks, shape (n_blk, len(eps)).
-    """
     eps = np.atleast_1d(np.asarray(eps, float))
     if tables is not None:
         db = tables.s_curve_blocks(eps)
@@ -117,11 +77,6 @@ def s_curve(sc, eps, per_block=False, tables=None):
 
 
 def pull_in_range(eps, D):
-    """Smallest eps > 0 where the S-curve D(eps) (on increasing grid eps) crosses zero.
-
-    Linear interpolation between grid points; symmetric curve assumed (|eps| < R_pull is
-    the region where the restoring force has the right sign).
-    """
     eps, D = np.asarray(eps), np.asarray(D)
     pos = eps > 1e-9
     e, d = eps[pos], D[pos]
@@ -130,30 +85,11 @@ def pull_in_range(eps, D):
 
 
 def noise_var(sc, ecn0, per_block=False):
-    """Variance of the normalised discriminator noise n_k (chips^2), per block or averaged.
-
-    n_k = sum_u v[u] (E - L)[u] / k_bar  ->  var = sigma^2 ||E - L||^2 / k_bar^2.
-    The block average equals sc.r_dll(ecn0).
-    """
     r_b = sc.sigma2(ecn0) * np.array([np.sum(e ** 2) for e in sc.el]) / sc.k_bar ** 2
     return r_b if per_block else float(np.mean(r_b))
 
 
 class LockChain:
-    """Discretised error chain e_{k+1} = e_k - K D(e_k) - K n_k - w_{k+1}.
-
-    absorbing=True : states are cells of (-R, R) (R = R_pull by default); leaving = loss
-                     of lock. Gives mean exit times and P(lost by step k).
-    absorbing=False: states cover (-half_width, half_width), mass beyond the edge is put in
-                     the edge cells (reflecting); gives the full error distribution, hence
-                     MSE(k) including lost trials. half_width/step default to an automatic
-                     grid wide enough for lost trials to drift over n_horizon updates.
-    The discriminator-noise variance is evaluated per node (replica at theta = x): constant
-    in lock, zero once the replicas have left the observation window sc.u (as in run()).
-    cyclic=True uses the exact per-block kernels (period n_blk); False the block-averaged
-    S-curve and noise variance (time-homogeneous).
-    """
-
     def __init__(self, sc, ecn0, gain=None, *, R=None, half_width=None, step=None,
                  cyclic=True, absorbing=True, tables=None, curve_step=1 / 256, n_horizon=200):
         self.sc, self.ecn0 = sc, ecn0
@@ -162,16 +98,15 @@ class LockChain:
         self.q = sc.q
         tables = DLLTables(sc) if tables is None else tables
         r_b = noise_var(sc, ecn0, per_block=True)
-        s_lock = np.sqrt(self.gain ** 2 * np.max(r_b) + self.q)     # one-step spread in lock
+        s_lock = np.sqrt(self.gain ** 2 * np.max(r_b) + self.q)
         if absorbing:
             step = 0.005 if step is None else step
-        else:   # wide chain: cover the drift of lost trials over the horizon (auto grid)
+        else:
             if half_width is None:
                 half_width = min(60.0, max(6.0, 2.0 + 4.0 * s_lock * np.sqrt(n_horizon)))
             if step is None:
                 step = min(max(0.01, s_lock / 5), 0.2)
         self.step = step
-        # S-curves on a fine grid (exact), interpolated to the chain nodes
         lim = (R if absorbing else half_width) or 0.0
         lim = max(lim, 3.0) + 0.5
         ec = np.arange(-lim, lim + curve_step / 2, curve_step)
@@ -187,15 +122,13 @@ class LockChain:
         n = int(round(2 * edge / step))
         self.edges = np.linspace(-edge, edge, n + 1)
         self.x = 0.5 * (self.edges[1:] + self.edges[:-1])
-        # noise variance at error x (replica at theta = x, signal at d = 0): constant inside the
-        # lock region, falls to 0 once the replicas leave the observation window (as in run())
         rx = sc.sigma2(ecn0) * np.array([tables.el_norm2_at(b, self.x) for b in range(sc.n_blk)])             / sc.k_bar ** 2
         if cyclic:
             D = [np.interp(self.x, ec, c) for c in self.curve_blocks]
             r = list(rx)
         else:
             D, r = [np.interp(self.x, ec, self.curve)], [rx.mean(axis=0)]
-        self.r = np.array(r)                     # (period, n): noise variance per node
+        self.r = np.array(r)
         self.P = [self._kernel(d, rr) for d, rr in zip(D, r)]
         self.D_nodes = D
 
@@ -203,9 +136,9 @@ class LockChain:
         k = self.gain
         mu = self.x - k * D
         s = np.sqrt(k * k * r + self.q)[:, None]
-        cdf = ndtr((self.edges[None, :] - mu[:, None]) / s)          # (n, n+1)
+        cdf = ndtr((self.edges[None, :] - mu[:, None]) / s)
         P = np.diff(cdf, axis=1)
-        if not self.absorbing:          # reflect the tails into the edge cells
+        if not self.absorbing:
             P[:, 0] += cdf[:, 0]
             P[:, -1] += 1.0 - cdf[:, -1]
         return P
@@ -214,24 +147,20 @@ class LockChain:
     def period(self):
         return len(self.P)
 
-    # ---- absorbing chain: exit times --------------------------------------------
     def mean_exit_time(self):
-        """m(e) on the nodes for an update that starts with block 0 (k = 0)."""
         if not self.absorbing:
             raise ValueError("mean exit time needs an absorbing chain")
         n = self.x.size
         A, c = np.eye(n), np.zeros(n)
-        for P in self.P:                # m_0 = c + A m_0 with A = P_0 ... P_{L-1}
+        for P in self.P:
             c = c + A.sum(axis=1)
             A = A @ P
         return np.linalg.solve(np.eye(n) - A, c)
 
     def mtll(self, e0=0.0):
-        """Mean time (updates) to loss of lock from pre-update error e0 at k = 0."""
         return float(np.interp(e0, self.x, self.mean_exit_time()))
 
     def mean_exit_time_all_phases(self):
-        """m for every starting block phase b = 0..period-1 (rows)."""
         n = self.x.size
         out = np.empty((self.period, n))
         for s in range(self.period):
@@ -242,9 +171,7 @@ class LockChain:
             out[s] = np.linalg.solve(np.eye(n) - A, c)
         return out
 
-    # ---- transient distributions ---------------------------------------------------
     def initial(self, p0=None, e0=None):
-        """Initial cell masses: N(0, p0) (default sc.p0, like TrackingScenario.run) or a point e0."""
         if e0 is not None:
             p = np.zeros(self.x.size)
             p[np.argmin(np.abs(self.x - e0))] = 1.0
@@ -258,7 +185,6 @@ class LockChain:
         return p
 
     def transient(self, n_steps, p_init=None):
-        """Masses p_k over the nodes for k = 0..n_steps-1 (pre-update errors), shape (n_steps, n)."""
         p = self.initial() if p_init is None else np.asarray(p_init, float)
         out = np.empty((n_steps, p.size))
         for k in range(n_steps):
@@ -267,16 +193,11 @@ class LockChain:
         return out
 
     def p_lost(self, n_steps, p_init=None):
-        """P(|e_j| >= R for some j <= k), k = 0..n_steps-1 (absorbing chain only)."""
         if not self.absorbing:
             raise ValueError("p_lost needs an absorbing chain")
         return 1.0 - self.transient(n_steps, p_init).sum(axis=1)
 
     def mse(self, n_steps, p_init=None):
-        """Post-update MSE E[(theta_k - d_k)^2], k = 0..n_steps-1 (non-absorbing chain).
-
-        post-update error = e - K D_b(e) - K n,  so E = sum p(e) (e - K D_b(e))^2 + K^2 r_b.
-        """
         pk = self.transient(n_steps, p_init)
         out = np.empty(n_steps)
         for k in range(n_steps):
@@ -288,22 +209,6 @@ class LockChain:
 
 def simulate_dll(tables, ecn0, gain=None, n_trials=1000, n_steps=200, rng=None, *,
                  e0=None, stop_R=None, noise="projected", recentre=2.0):
-    """Direct Monte Carlo of the coherent early-late DLL on the sample-level model.
-
-    Same model as TrackingScenario.run (one isolated block per update, random-walk delay,
-    theta <- theta - K sum r (E - L) / k_bar), DLL only:
-      * replicas from DLLTables (linear interpolation on a 1/128-chip grid, error < 1e-3),
-      * noise="samples": white noise on every sample (as in run);
-        noise="projected": the DLL only sees sum v (E-L), which is exactly N(0, sigma^2||E-L||^2),
-        so it is drawn directly (same distribution, 100x fewer random numbers),
-      * recentre: when |d| > recentre, d and theta are shifted together by a whole number of
-        samples (sampled correlations are then unchanged); run() instead clips d at +-3.5,
-      * e0=None starts like run(): d_0 ~ N(0, p0), theta_0 = 0; e0=x starts at error x.
-
-    stop_R=None: returns dict with 'err' (n_steps, n_trials) post-update errors theta_k - d_k
-    and 'pre' pre-update errors e_k. stop_R=R: runs each trial until its first |e_k| >= R
-    (k >= 1) or n_steps, and returns 'T' (exit step, n_steps+1 if censored).
-    """
     sc = tables.sc
     rng = np.random.default_rng() if rng is None else rng
     k_gain = sc.dll_gain_opt(ecn0) if gain is None else float(gain)
@@ -357,10 +262,6 @@ def simulate_dll(tables, ecn0, gain=None, n_trials=1000, n_steps=200, rng=None, 
 
 
 def linear_loop_mse(sc, ecn0, gain=None, n_steps=200, p0=None):
-    """Post-update MSE of the LINEARISED loop (D(e) = e), same start as run(): e_0 ~ N(0, p0).
-
-    post_k = (1 - K)^2 pre_k + K^2 r,  pre_{k+1} = post_k + q  (-> tracking.dll_linear_var).
-    """
     k = sc.dll_gain_opt(ecn0) if gain is None else float(gain)
     r, v = sc.r_dll(ecn0), sc.p0 if p0 is None else p0
     out = np.empty(n_steps)
@@ -373,7 +274,6 @@ def linear_loop_mse(sc, ecn0, gain=None, n_steps=200, p0=None):
 
 
 def crossing_db(x, y, level):
-    """Last x (dB) where the decreasing-in-x curve y crosses `level`, log-linear interpolation."""
     y = np.maximum(np.asarray(y, float), 1e-300)
     for i in range(len(x) - 1, 0, -1):
         if (y[i] - level) * (y[i - 1] - level) <= 0 and y[i] != y[i - 1]:

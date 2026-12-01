@@ -1,9 +1,3 @@
-"""Fast tests of sdet/lock.py (DLL loss of lock, notebook 09).
-
-Run from the repository root:   python -m pytest -q tests/test_lock.py     (~20 s)
-Each test checks against an independent fact: exact waveform sums, a random-walk
-exit-time formula, or a direct simulation of the loop.
-"""
 import sys
 from pathlib import Path
 
@@ -11,12 +5,12 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from sdet import Config, random_chips  # noqa: E402
-from sdet.lock import (DLLTables, LockChain, linear_loop_mse, noise_var, pull_in_range,  # noqa: E402
+from sdet import Config, random_chips
+from sdet.lock import (DLLTables, LockChain, linear_loop_mse, noise_var, pull_in_range,
                        s_curve, simulate_dll)
-from sdet.tracking import TrackingScenario, dll_linear_var  # noqa: E402
+from sdet.tracking import TrackingScenario, dll_linear_var
 
-K_FIXED = Config().dll_gain          # gain of notebook 02 (2/17)
+K_FIXED = Config().dll_gain
 
 
 @pytest.fixture(scope="module")
@@ -30,9 +24,8 @@ def setup():
 def test_s_curve_tables_match_exact_sums(setup):
     sc, tb = setup
     eps = np.array([-2.3, -1.0, -0.37, 0.0, 0.21, 0.8, 1.7, 3.1])
-    exact = s_curve(sc, eps, per_block=True)                 # direct waveform sums
+    exact = s_curve(sc, eps, per_block=True)
     assert np.max(np.abs(s_curve(sc, eps, per_block=True, tables=tb) - exact)) < 1e-4
-    # normalisation by k_bar: average slope at 0 is 1, and the curve is odd
     h = 1e-3
     slope = (s_curve(sc, [h], tables=tb) - s_curve(sc, [-h], tables=tb)) / (2 * h)
     assert abs(slope[0] - 1) < 2e-3
@@ -47,7 +40,7 @@ def test_pull_in_range(setup):
     R = pull_in_range(eps, D)
     assert 1.7 < R < 1.9
     inside = (np.abs(eps) > 0.01) & (np.abs(eps) < R - 0.01)
-    assert np.all(D[inside] * eps[inside] > 0)                   # restoring force inside
+    assert np.all(D[inside] * eps[inside] > 0)
 
 
 def test_noise_variance_matches_tracking(setup):
@@ -63,8 +56,6 @@ def test_linear_loop_mse_reaches_steady_state(setup):
 
 
 def test_chain_random_walk_exit_time(setup):
-    """Gain 0: Gaussian random walk in (-R, R). Continuous limit R^2/q, plus Siegmund's
-    overshoot correction R -> R + 0.5826 sqrt(q)."""
     sc, tb = setup
     ch = LockChain(sc, 0.1, gain=0.0, tables=tb, cyclic=False)
     ref = (ch.R + 0.5826 * np.sqrt(sc.q)) ** 2 / sc.q
@@ -82,7 +73,6 @@ def test_chain_grid_converged_and_nearly_homogeneous(setup):
 
 
 def test_simulator_follows_s_curve_noise_free(setup):
-    """With (almost) no noise each update is e -> e - K D_b(e) (post-update error)."""
     sc, tb = setup
     k = 0.3
     out = simulate_dll(tb, 1e12, k, 6, 40, np.random.default_rng(3), e0=0.9)
@@ -123,7 +113,6 @@ def test_p_lost_horizon_matches_simulation(setup):
 
 
 def test_wide_chain_mse_matches_simulation(setup):
-    """Non-absorbing chain predicts the full MSE (lost trials included), here half the trials lose lock."""
     sc, tb = setup
     e = 10 ** (-1.8)
     m_chain = LockChain(sc, e, K_FIXED, tables=tb, absorbing=False).mse(200)[100:].mean()

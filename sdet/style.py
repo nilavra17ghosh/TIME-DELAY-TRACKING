@@ -1,17 +1,15 @@
-"""Shared figure style: validated categorical palette, recessive chrome."""
 import matplotlib.pyplot as plt
 
-# fixed entity -> colour mapping, used identically in every figure
 COLORS = {
-    "mle": "#2a78d6",      # categorical slot 1 (blue)
-    "dll": "#eb6834",      # categorical slot 2 (orange)
-    "zzb": "#1baf7a",      # categorical slot 3 (aqua)
-    "mmse": "#eda100",     # categorical slot 4 (yellow; low contrast -> always legended)
-    "crlb": "#0b0b0b",     # reference line: primary ink, dashed
-    "prior": "#898781",    # reference line: muted ink, dotted
+    "mle": "#2a78d6",
+    "dll": "#eb6834",
+    "zzb": "#1baf7a",
+    "mmse": "#eda100",
+    "crlb": "#0b0b0b",
+    "prior": "#898781",
 }
-TA_RAMP = ["#86b6ef", "#2a78d6", "#104281"]   # ordinal blue ramp (steps 250/450/650)
-SNR_RAMP = ["#86b6ef", "#3987e5", "#1c5cab", "#0d366b"]   # ordinal blue ramp (250/400/550/700)
+TA_RAMP = ["#86b6ef", "#2a78d6", "#104281"]
+SNR_RAMP = ["#86b6ef", "#3987e5", "#1c5cab", "#0d366b"]
 INK, INK2, MUTED, GRID, AXIS = "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
 SURFACE = "#fcfcfb"
 
